@@ -128,21 +128,21 @@ try {
   await ask('海拔多少？','当前飞行高度约0米。')
   settings.flightLocationOverride = ''
   await ask('飞到哪里了？','现在位于北纬0.0000度，东经0.0000度。')
-  now += 61000
-  await send({weather:'sunny'})
-  await ask('外面天气怎么样？现在几点？','天气晴朗，时间信息暂时没有更新。')
+  now += 7 * 24 * 60 * 60 * 1000
+  await ask('现在飞多高？还有多久到？','当前飞行高度约0米，预计还有9分34秒。')
+  await send({weather:'rainy'})
+  await ask('外面天气怎么样？现在几点？','天气有雨，现在是2026年6月22日8时36分11秒。')
   const reconnected = once(ws,'connection')
   peer.close()
   ;[peer] = await reconnected
-  await ask('飞到哪里了？','位置信息暂时没有更新，最近一次记录在北纬0.0000度，东经0.0000度。')
+  await ask('飞到哪里了？','现在位于北纬0.0000度，东经0.0000度。')
   await send(position(1,117.9833257,37.5271573,612))
   await ask('当前高度多少？','当前飞行高度约612米。')
   feed.stop()
   const persisted = new Database(join(root,'flight.db'))
   try {
     const restored = new FlightInfo(new CabinStore(persisted as never),settings)
-    assert.match(restored.reply(['location']),/最近一次记录在山东省滨州市/)
-    assert.match(restored.reply(['altitude']),/暂时没有更新/)
+    assert.equal(restored.reply(['location','altitude','time']), '现在位于山东省滨州市上空，当前飞行高度约612米，现在是2026年6月22日8时36分11秒。')
     restored.close()
   } finally { persisted.close() }
   assert.equal(llmCalls,1)

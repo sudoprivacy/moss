@@ -224,8 +224,6 @@ export const serverFileConfigSchema = lazySchema(() =>
       automationEnabled: z.boolean().default(false),
       flightStateWsUrl: z.string().optional(),
       flightLocationOverride: z.string().trim().max(120).optional(),
-      flightPositionMaxAgeMs: z.number().int().positive().optional(),
-      flightSummaryMaxAgeMs: z.number().int().positive().optional(),
       flightStateWsConnectTimeoutMs: z.number().int().min(1000).default(10_000),
       flightStateWsHeartbeatIntervalMs: z.number().int().min(0).default(15_000),
       flightStateWsIdleTimeoutMs: z.number().int().min(0).default(60_000),
@@ -433,8 +431,6 @@ export type ServerConfig = {
     automationEnabled: boolean
     flightStateWsUrl?: string
     flightLocationOverride?: string
-    flightPositionMaxAgeMs?: number
-    flightSummaryMaxAgeMs?: number
     flightStateWsConnectTimeoutMs: number
     flightStateWsHeartbeatIntervalMs: number
     flightStateWsIdleTimeoutMs: number

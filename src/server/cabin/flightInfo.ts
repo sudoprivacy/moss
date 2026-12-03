@@ -41,7 +41,6 @@ function coords([lon, lat]: Point) {
 
 export class FlightInfo {
   private snapshot: Snapshot
-  private readonly fresh = new Set<keyof Snapshot>()
   private locate?: (point: Point) => string | undefined
   private place?: string
   private pendingLookup?: ReturnType<typeof setImmediate>
@@ -61,7 +60,6 @@ export class FlightInfo {
   }
 
   resetConnection() {
-    this.fresh.clear()
     this.stamp = undefined
     this.sequence = undefined
   }
@@ -74,7 +72,6 @@ export class FlightInfo {
 
   private save(field: keyof Snapshot, value: Sample['value']) {
     this.snapshot[field] = { value, received:this.now() }
-    this.fresh.add(field)
     this.dirty = true
     if (!this.timer) this.scheduleFlush()
   }
@@ -147,12 +144,9 @@ export class FlightInfo {
     const key = field === 'location' ? 'coordinates' : field
     const sample = this.snapshot[key]
     if (!sample) return `暂时还没有收到${labels[field]}信息`
-    const age = ['coordinates','altitude'].includes(key) ? this.config.flightPositionMaxAgeMs ?? 15000 : this.config.flightSummaryMaxAgeMs ?? 60000
-    const stale = !this.fresh.has(key) || this.now() - sample.received > age
-    if (stale && field !== 'location') return `${labels[field]}信息暂时没有更新`
     const value = sample.value
     switch (field) {
-      case 'location': return (stale ? '位置信息暂时没有更新，最近一次记录在' : '现在位于') + (this.place ? this.place + (this.place.endsWith('附近') ? '' : '上空') : coords(value as Point))
+      case 'location': return '现在位于' + (this.place ? this.place + (this.place.endsWith('附近') ? '' : '上空') : coords(value as Point))
       case 'coordinates': return coords(value as Point)
       case 'altitude': return `当前飞行高度约${Math.round(Number(value))}米`
       case 'remainingTime': return '预计还有' + duration(String(value))

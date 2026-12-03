@@ -46,16 +46,18 @@ describe('flight info dialogue', () => {
     expect(resolveFlightFollowup('时间呢',['elapsedDistance'])).toBe('elapsedTime')
     expect(resolveFlightFollowup('那距离呢',['remainingTime','elapsedTime'])).toBeUndefined()
   })
-  it('keeps valid fields independently and timestamps their freshness', () => {
+  it('keeps the last valid value of each field across partial updates and reconnects', () => {
     let now = 0
     let saved: unknown
     const store = {readFlightSnapshot:() => undefined, saveFlightSnapshot:(value:unknown) => {saved = value}}
-    const flight = new FlightInfo(store as never,{flightPositionMaxAgeMs:100} as never,() => now)
+    const flight = new FlightInfo(store as never,{} as never,() => now)
     try {
       flight.ingest({payload:{mavpackettype:'CE25_INS_POSITION',lat:-10,lon:-20,alt:-5}})
-      now = 101
+      now += 7 * 24 * 60 * 60 * 1000
+      flight.resetConnection()
+      expect(flight.reply(['altitude','time'])).toBe('当前飞行高度约-5米，暂时还没有收到时间信息。')
       flight.ingest({payload:{mavpackettype:'CE25_INS_POSITION',lat:99,lon:2,alt:0}})
-      expect(flight.reply(['coordinates','altitude'])).toBe('经纬度信息暂时没有更新，当前飞行高度约0米。')
+      expect(flight.reply(['coordinates','altitude'])).toBe('南纬10.0000度，西经20.0000度，当前飞行高度约0米。')
       flight.ingest({weather:'unsupported',remaining_flight_time:'00:00:00', time:'2024-02-29 00:01:02'})
       expect(flight.reply(['weather','remainingTime','time'])).toBe('暂时无法确认天气情况，预计还有0秒，现在是2024年2月29日0时1分2秒。')
       flight.ingest({weather:null, remaining_flight_time:'00:63:00',time:'2023-02-29 00:00:00'})
