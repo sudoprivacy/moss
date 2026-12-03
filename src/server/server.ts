@@ -120,6 +120,7 @@ import { getAvailableModels, getCacheStatus, refreshModelCache } from './modelLi
 import { createCabinApi } from './cabin/api.js'
 import { CabinStore } from './cabin/store.js'
 import { CabinFlightAutomation } from './cabin/automation.js'
+import { FlightInfo } from './cabin/flightInfo.js'
 import { CabinHealthReportService } from './cabin/healthReports.js'
 import { CabinLogger } from './cabin/logger.js'
 
@@ -1609,9 +1610,10 @@ export function startServer(
     ? new CabinHealthReportService({ config: config.cabin, store: cabinAdminStore, logger: cabinLogger })
     : undefined
   const channelsApi = createChannelsApi(runtime.store)
-  const cabinApi = config.cabin.enabled ? createCabinApi({ config, runtime, healthReports: cabinHealthReports }) : null
+  const flightInfo = cabinAdminStore ? new FlightInfo(cabinAdminStore, config.cabin) : undefined
+  const cabinApi = config.cabin.enabled ? createCabinApi({ config, runtime, healthReports: cabinHealthReports, flightInfo }) : null
   const cabinFlightAutomation = config.cabin.enabled && cabinAdminStore
-    ? new CabinFlightAutomation(config, cabinAdminStore, cabinHealthReports)
+    ? new CabinFlightAutomation(config, cabinAdminStore, cabinHealthReports, undefined, flightInfo)
     : null
   cabinFlightAutomation?.start()
 

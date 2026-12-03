@@ -188,6 +188,7 @@ export function ensureCabinTables(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS cabin_recent_expiry ON cabin_recent_language(expires);
     CREATE TABLE IF NOT EXISTS cabin_comfort_offers (scope TEXT PRIMARY KEY, action TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS cabin_lighting_turn (scope TEXT PRIMARY KEY, state TEXT NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS cabin_flight_snapshot (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS cabin_chat_receipts (scope TEXT NOT NULL, client_id TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(scope, client_id));
     CREATE INDEX IF NOT EXISTS cabin_offer_expiry ON cabin_comfort_offers(expires);
     CREATE TABLE IF NOT EXISTS cabin_order_language_prompts (scope TEXT PRIMARY KEY, signature TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -336,6 +337,15 @@ export function ensureCabinTables(db: DatabaseSync): void {
 export class CabinStore {
   constructor(private readonly db: DatabaseSync) {
     ensureCabinTables(db)
+  }
+
+  readFlightSnapshot(): unknown {
+    const row = this.db.prepare('SELECT state FROM cabin_flight_snapshot WHERE id=1').get() as Row | undefined
+    return row ? JSON.parse(String(row.state)) : undefined
+  }
+
+  saveFlightSnapshot(snapshot: unknown) {
+    this.db.prepare('INSERT OR REPLACE INTO cabin_flight_snapshot VALUES (1, ?)').run(JSON.stringify(snapshot))
   }
 
   recordLanguage(scope: string, text: string, language: string, prompted: boolean, time = Date.now()): void {
@@ -939,7 +949,7 @@ export class CabinStore {
       SELECT * FROM cabin_messages
       WHERE conversation_id = ?
       ${cursorClause}
-      ORDER BY created_at DESC
+      ORDER BY created_at DESC, rowid DESC
       LIMIT ?
     `).all(...params) as Row[]
     return rows.reverse().map(mapMessage)

@@ -28,6 +28,8 @@ import { clarifyText, defaultConversationLanguageMode, languageCode, languageSco
 import { deniedCommand, hypotheticalCommand, hardwareReply, invalidSetting, isSpoken, message, readingLightQuestion, lightStatusReply } from './commandLanguage.js'
 import { greetingReply, isFixedSpeechReply } from './greeting.js'
 import { boundLight, describeLight, lightingTurn } from './seatLighting.js'
+import type { FlightInfo } from './flightInfo.js'
+import { flightRequest, flightFollowup, resolveFlightFollowup, needsFlightInterpretation } from './flightDialogue.js'
 
 type JsonBody = Record<string, unknown>
 
@@ -707,6 +709,7 @@ async function contextFromToken(
 }
 
 export function createCabinApi(options: {
+  flightInfo?: FlightInfo
   config: ServerConfig
   runtime: RuntimeService
   healthReports?: CabinHealthReportService
@@ -1061,6 +1064,20 @@ export function createCabinApi(options: {
     }
     const textOnly = Boolean(language && !spoken)
     const lastLight = store.takeLightingTurn(lightScope)
+    if (options.flightInfo && (!language || spoken === 'zh')) {
+      const fields = flightRequest(text)
+      if (flightFollowup(text)) {
+        const prior = store.listMessages(conversation.id, 2).find(message => message.role === 'assistant')
+        const next = prior?.slots?.flightScope === lightScope && resolveFlightFollowup(text, prior.slots.fields)
+        if (next) fields.push(next)
+        else return completeReply({reply: /时间/.test(text) ? '您想问剩余飞行时间，还是已经飞行的时间？' : '您想问剩余航程，还是已经飞过的距离？'})
+      }
+      if (fields.length) return completeReply({reply:options.flightInfo.reply(fields), intent:'flight_info', slots:{fields, flightScope:lightScope}, routed:'flight-info'})
+      if (cabinConfig.dialogueMode === 'assistant-short' && needsFlightInterpretation(text)) {
+        const result = await services.generateCompactReply({context, messages:[], text, logContext, flightInfo:options.flightInfo})
+        return completeReply({...result, slots:{...result.slots, flightScope:lightScope}, routed:'flight-info-tool'})
+      }
+    }
     const lighting = (!language || spoken === 'zh') && lightingTurn(text, context.seatId, lastLight?.pending, !!lastLight)
     if (lighting) {
       const current = () => store.languageEpoch(conversation.id) === comfortEpoch && store.isLatestPassengerMessage(conversation.id,userMessage.id)

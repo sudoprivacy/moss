@@ -5,6 +5,7 @@ import WebSocket from 'ws'
 
 import type { ServerConfig } from '../types.js'
 import { CabinStore } from './store.js'
+import type { FlightInfo } from './flightInfo.js'
 import { lightState } from './seatLighting.js'
 import type { CabinManagedSeat } from './types.js'
 import type { CabinHealthReportService } from './healthReports.js'
@@ -158,17 +159,18 @@ export class CabinFlightAutomation {
     private readonly store: CabinStore,
     private readonly healthReports?: CabinHealthReportService,
     private readonly seatControlVerifyDelayMs = SEAT_CONTROL_VERIFY_DELAY_MS,
+    private readonly flightInfo?: FlightInfo,
   ) {
     this.logFile = config.cabin.automationLogFile || join(config.rootDir, 'logs', 'cabin-automation.jsonl')
     this.broadcastClient = new CabinBroadcastClient(config.cabin)
   }
 
   start(): void {
-    if (!this.config.cabin.automationEnabled || !this.config.cabin.flightStateWsUrl) {
+    if ((!this.config.cabin.automationEnabled && !this.flightInfo) || !this.config.cabin.flightStateWsUrl) {
       this.log({ event: 'automation.disabled', ok: true })
       return
     }
-    this.seedConfiguredSeats()
+    if (this.config.cabin.automationEnabled) this.seedConfiguredSeats()
     this.connect()
   }
 
@@ -181,6 +183,7 @@ export class CabinFlightAutomation {
     this.pendingSeatControlVerifications.clear()
     this.ws?.close()
     this.ws = null
+    this.flightInfo?.close()
   }
 
   private connect(): void {
@@ -193,6 +196,7 @@ export class CabinFlightAutomation {
     this.startConnectTimeout(ws, url)
 
     ws.on('open', () => {
+      this.flightInfo?.resetConnection()
       this.clearConnectTimeout()
       this.reconnectAttempts = 0
       this.lastActivityAt = Date.now()
@@ -200,6 +204,7 @@ export class CabinFlightAutomation {
       this.startHeartbeat(ws, url)
     })
     ws.on('message', data => {
+      if (this.stopped || this.ws !== ws) return
       this.lastActivityAt = Date.now()
       void this.handleRawMessage(data.toString())
     })
@@ -224,7 +229,10 @@ export class CabinFlightAutomation {
         status: code,
         details: { reason: reason.toString() },
       })
-      if (wasCurrent) this.ws = null
+      if (wasCurrent) {
+        this.ws = null
+        this.flightInfo?.resetConnection()
+      }
       if (!this.stopped && wasCurrent) {
         this.scheduleReconnect(url)
       }
@@ -341,7 +349,9 @@ export class CabinFlightAutomation {
       return
     }
     this.log({ event: 'ws.message.parsed', requestId, ok: true, details: { content } })
-    await this.handleFlightData(content, requestId)
+    if (!content || typeof content !== 'object') return
+    this.flightInfo?.ingest(content)
+    if (this.config.cabin.automationEnabled) await this.handleFlightData(content, requestId)
   }
 
   private logWsMessage(envelope: unknown, raw: string, requestId: string): void {

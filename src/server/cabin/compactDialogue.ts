@@ -2,6 +2,7 @@ import type { CabinMessage, CabinPassengerContext } from './types.js'
 import { deniedCommand, exactCommand, hypotheticalCommand, isSpoken, message as localizedMessage } from './commandLanguage.js'
 import { languageCode } from './language.js'
 import type { CabinAssistantRules } from './assistantContext.js'
+import { flightFields, type FlightField } from './flightInfo.js'
 import { comfortActions, comfortOffer, type ComfortAction } from './comfortLanguage.js'
 
 export type CompactDialogueInput = {
@@ -22,6 +23,7 @@ export type CompactDialogueInput = {
   passengerAddress?: string
   allowOffer?: boolean
   reviewedShortRules?: boolean
+  flightQuery?: boolean
 }
 
 type StatusKey = 'posture' | 'tray' | 'safety' | 'comfort' | 'reading_light' | 'glass_state' | 'ceiling_state'
@@ -35,6 +37,7 @@ type Metrics = {
 }
 export type CompactDialogueResult = Metrics & (
   | { kind: 'reply'; reply: string }
+  | { kind: 'flight'; fields: FlightField[] }
   | { kind: 'offer'; action: ComfortAction }
   | { kind: 'control'; command: string; params: Record<string, string | number | boolean> }
   | { kind: 'status'; targetType: 'seat' | 'cabin'; statusKey: StatusKey }
@@ -107,6 +110,7 @@ const nativeSkills: Record<string, string> = { cabin_control: 'cabin-hardware-co
 const offerTool = { type: 'function', function: { name: 'cabin_offer', description: 'Suggest one comfort action and wait for passenger confirmation.', parameters: objectSchema({ action: { type: 'string', enum: Object.keys(comfortActions) } }) } }
 
 function availableTools(input: CompactDialogueInput) {
+  if (input.flightQuery) return [{type:'function', function:{name:'cabin_flight_info', description:'Read current aircraft telemetry. Select only the fields requested by the passenger.', parameters:objectSchema({fields:{type:'array', items:{type:'string', enum:flightFields}, minItems:1, maxItems:flightFields.length, uniqueItems:true}})}}]
   const rules = input.assistantRules
   if (!rules) return tools
   const enabled = tools.filter(tool => rules.skills.includes(nativeSkills[tool.function.name]!))
@@ -225,14 +229,20 @@ function authorizesControl(command: string, params: Record<string, unknown>, int
   return numeric.every(([key, value], index) => value === intent.numbers[index]! * (key === 'pwm' && intent.percent ? 10 : 1))
 }
 
-function parseTool(call: unknown, intent: ReturnType<typeof currentIntent>, input: CompactDialogueInput): Omit<Extract<CompactDialogueResult, { kind: 'control' }>, keyof Metrics> | Omit<Extract<CompactDialogueResult, { kind: 'status' }>, keyof Metrics> | Omit<Extract<CompactDialogueResult, { kind: 'mode' }>, keyof Metrics> | { kind: 'offer'; action: ComfortAction } {
+function parseTool(call: unknown, intent: ReturnType<typeof currentIntent>, input: CompactDialogueInput): Omit<Extract<CompactDialogueResult, { kind: 'control' }>, keyof Metrics> | Omit<Extract<CompactDialogueResult, { kind: 'status' }>, keyof Metrics> | Omit<Extract<CompactDialogueResult, { kind: 'mode' }>, keyof Metrics> | { kind: 'flight'; fields: FlightField[] } | { kind: 'offer'; action: ComfortAction } {
   if (!record(call) || call.type !== 'function' || !record(call.function) || typeof call.function.arguments !== 'string') fail('malformed tool call')
   let args: unknown
   try { args = JSON.parse(call.function.arguments) } catch { fail('malformed tool arguments JSON') }
   if (!record(args)) fail('invalid tool parameters')
   const name = call.function.name
-  if (input.assistantRules && !availableTools(input).some(tool => tool.function.name === name)) fail('tool not enabled')
+  if ((input.assistantRules || input.flightQuery) && !availableTools(input).some(tool => tool.function.name === name)) fail('tool not enabled')
   switch (call.function.name) {
+    case 'cabin_flight_info': {
+      exactKeys(args, ['fields'])
+      const fields = args.fields
+      if (!input.flightQuery || !Array.isArray(fields) || !fields.length || fields.length > flightFields.length || !fields.every(field => flightFields.includes(field)) || new Set(fields).size !== fields.length) fail('invalid flight fields')
+      return {kind:'flight', fields}
+    }
     case 'cabin_offer': {
       exactKeys(args, ['action'])
       if (!input.assistantRules || !input.allowOffer || !intent.canOffer || typeof args.action !== 'string' || !Object.hasOwn(comfortActions, args.action)) fail('invalid comfort proposal')
@@ -330,7 +340,7 @@ export function buildCompactDialogueRequest(input: CompactDialogueInput) {
   const offersEnabled = enabledTools.some(tool => tool.function.name === 'cabin_offer') && intent.canOffer
   const explicitLight = intent.control && ((intent.topic === 'scene' && /呼吸|流水|常亮|breath|flow|steady|normal/iu.test(intent.text)) ||
     (intent.topic === 'ceiling_state' && (intent.on !== intent.off || (intent.numbers.length === 4 && intent.percent))))
-  const selectedTool = intent.mode ? 'cabin_mode' : intent.status && intent.statusKey === 'ceiling_state' ? 'cabin_status' : explicitLight ? 'cabin_control' : undefined
+  const selectedTool = input.flightQuery ? 'cabin_flight_info' : intent.mode ? 'cabin_mode' : intent.status && intent.statusKey === 'ceiling_state' ? 'cabin_status' : explicitLight ? 'cabin_control' : undefined
   const directed = input.reviewedShortRules && selectedTool && enabledTools.some(tool => tool.function.name === selectedTool)
   const payload = () => ({
     model: input.model,

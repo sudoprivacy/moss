@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto'
+import type { FlightInfo } from './flightInfo.js'
 import { boundLight, describeLight, describeLightEnglish, lightState, requestsOtherSeat, sceneWire, type LightSettings } from './seatLighting.js'
 import { createInterface } from 'readline'
 import type net from 'net'
@@ -1096,6 +1097,7 @@ export class CabinServices {
   }
 
   async generateCompactReply(input: {
+    flightInfo?: FlightInfo
     context: CabinPassengerContext
     messages: CabinMessage[]
     text: string
@@ -1119,6 +1121,7 @@ export class CabinServices {
         assistantRules: rules, passengerAddress: rules ? buildPassengerSalutation(input.context) || passengerDisplayName(input.context) : undefined,
         allowOffer: !facts && input.allowOffer,
         reviewedShortRules: mode === 'assistant-short',
+        flightQuery: !!input.flightInfo,
       })
       this.logOutbound({
         ...input.logContext, upstream: 'llm-compact', method: 'POST',
@@ -1131,6 +1134,11 @@ export class CabinServices {
     }
     try {
       const decision = await ask()
+      if (input.flightInfo) {
+        if (decision.kind === 'flight') return { reply:input.flightInfo.reply(decision.fields), intent:'flight_info', slots:{fields:decision.fields} }
+        return { reply:'您想查询位置、高度，还是飞行时间和距离？' }
+      }
+      if (decision.kind === 'flight') return {reply:message(spoken,'clarify')}
       if (decision.kind !== 'reply' && requestsOtherSeat(input.text,input.context.seatId)) return { reply:message(spoken,'noAction') }
       if (decision.kind === 'offer') return { reply: comfortOffer(spoken, decision.action), offer: decision.action }
       if (decision.kind === 'reply') return { reply: guardUnexecutedCabinReply(decision.reply, language, input.text) }

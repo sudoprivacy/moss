@@ -247,6 +247,9 @@ function resolveServerConfig(raw: ServerFileConfig): ServerConfig {
         ? process.env.CABIN_AUTOMATION_ENABLED === '1' || process.env.CABIN_AUTOMATION_ENABLED === 'true'
         : raw.cabin.automationEnabled,
       flightStateWsUrl: process.env.CABIN_FLIGHT_STATE_WS_URL || raw.cabin.flightStateWsUrl,
+      flightLocationOverride: raw.cabin.flightLocationOverride,
+      flightPositionMaxAgeMs: raw.cabin.flightPositionMaxAgeMs,
+      flightSummaryMaxAgeMs: raw.cabin.flightSummaryMaxAgeMs,
       flightStateWsConnectTimeoutMs: readIntEnv('CABIN_FLIGHT_STATE_WS_CONNECT_TIMEOUT_MS', raw.cabin.flightStateWsConnectTimeoutMs),
       flightStateWsHeartbeatIntervalMs: readIntEnv('CABIN_FLIGHT_STATE_WS_HEARTBEAT_INTERVAL_MS', raw.cabin.flightStateWsHeartbeatIntervalMs),
       flightStateWsIdleTimeoutMs: readIntEnv('CABIN_FLIGHT_STATE_WS_IDLE_TIMEOUT_MS', raw.cabin.flightStateWsIdleTimeoutMs),
