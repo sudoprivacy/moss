@@ -84,7 +84,8 @@ async function send(content: unknown) {
 }
 const position = (suffix: number, lon: number, lat: number, alt: number) => ({msgType:'flight_data',flightId:2,target:'external_hw',payload:{mavpackettype:'CE25_INS_POSITION',id:1002,lon,lat,alt},timestamp:1796120308905+suffix,seq:`push-2-${suffix}`})
 try {
-  await api.prepareShortDialogue()
+  const prewarm = await api.prepareShortDialogue()
+  await prewarm?.()
   const ready = once(ws,'connection')
   feed.start()
   ;[peer] = await ready

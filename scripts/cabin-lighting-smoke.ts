@@ -88,7 +88,8 @@ async function turn(text: string, expected: string[], reply?: RegExp, clientId?:
   if (!ok) failures++
 }
 try {
-  await api.prepareShortDialogue()
+  const prewarm = await api.prepareShortDialogue()
+  await prewarm?.()
   for (const [index,label] of ['办公','放松','睡眠','个性'].entries()) await turn(`帮我进入${label}模式`,[`"mode":${index+1},"aircraftNo":"B-SMOKE","seatNo":"3B"`],/下发/)
   await turn('把氛围灯调成蓝色，亮度一半',['color?seatNo=3B&r=0&g=0&b=255&brightness=128'])
   await turn('关闭氛围灯',['light?seatNo=3B&on=false'])

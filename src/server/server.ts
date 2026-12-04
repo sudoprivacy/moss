@@ -7379,7 +7379,13 @@ export function startServer(
       resolvePort(port)
     })
     if (cabinApi && config.cabin.dialogueMode === 'assistant-short') {
-      void seedBuiltinsReady.then(() => cabinApi.prepareShortDialogue()).then(() => server.listen(config.port, config.host)).catch(onError)
+      void seedBuiltinsReady.then(() => cabinApi.prepareShortDialogue()).then(prewarm => {
+        server.listen(config.port, config.host, () => {
+          if (prewarm) void prewarm().catch(error => {
+            logger.warn(`Cabin dialogue prewarm failed: ${error instanceof Error ? error.message : String(error)}`)
+          })
+        })
+      }).catch(onError)
     } else {
       server.listen(config.port, config.host)
     }

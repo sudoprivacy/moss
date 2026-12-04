@@ -1081,19 +1081,21 @@ export class CabinServices {
     return rules.skills.includes('cabin-hardware-control')
   }
 
-  async prepareShortDialogue(): Promise<void> {
+  async prepareShortDialogue(): Promise<(() => Promise<void>) | undefined> {
     const config = this.options.config
     if (config.dialogueMode !== 'assistant-short') return
     const rules = await this.assistantRules(config.assistantName, config.dialogueMode)
     if (!config.shortRulesPrewarm) return
-    const result = await requestCompactDialogue({
-      context: { tabletId: 'prewarm', flightId: 'prewarm', flightDate: '', replyLanguage: 'zh' },
-      messages: [], text: '请介绍客舱服务。', assistantRules: rules, allowOffer: true, reviewedShortRules: true,
-      baseUrl: config.llmBaseUrl, model: config.llmModel, apiKey: config.llmApiKey,
-      timeoutMs: config.replyTimeoutMs ?? 45000, fetchImpl: this.fetchImpl,
-    })
-    this.logOutbound({ upstream: 'llm-compact', method: 'PREWARM', ok: true, elapsedMs: result.elapsedMs,
-      details: { rule_hash: rules.fingerprint, usage: result.usage } })
+    return async () => {
+      const result = await requestCompactDialogue({
+        context: { tabletId: 'prewarm', flightId: 'prewarm', flightDate: '', replyLanguage: 'zh' },
+        messages: [], text: '请介绍客舱服务。', assistantRules: rules, allowOffer: true, reviewedShortRules: true,
+        baseUrl: config.llmBaseUrl, model: config.llmModel, apiKey: config.llmApiKey,
+        timeoutMs: config.replyTimeoutMs ?? 45000, fetchImpl: this.fetchImpl,
+      })
+      this.logOutbound({ upstream: 'llm-compact', method: 'PREWARM', ok: true, elapsedMs: result.elapsedMs,
+        details: { rule_hash: rules.fingerprint, usage: result.usage } })
+    }
   }
 
   async generateCompactReply(input: {

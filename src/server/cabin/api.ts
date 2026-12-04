@@ -714,7 +714,7 @@ export function createCabinApi(options: {
   runtime: RuntimeService
   healthReports?: CabinHealthReportService
 }): {
-  prepareShortDialogue: () => Promise<void>
+  prepareShortDialogue: CabinServices['prepareShortDialogue']
   handle: (req: http.IncomingMessage, res: http.ServerResponse, pathname: string) => Promise<boolean>
 } {
   const cabinConfig = options.config.cabin

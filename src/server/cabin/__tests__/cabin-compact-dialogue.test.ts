@@ -459,6 +459,17 @@ describe('requestCompactDialogue failures and deadline', () => {
     await expect(harness(completion({ content: null })).run()).rejects.toThrow('empty response content')
   })
 
+  it('accepts an empty tool list for completed text and rejects malformed tool replies', async () => {
+    for (const toolsEnabled of [true, false]) {
+      const text = harness(completion({ content: '您好', tool_calls: [] }))
+      expect(await text.run({ toolsEnabled })).toMatchObject({ kind: 'reply', reply: '您好' })
+    }
+    await expect(harness(completion({ content: '', tool_calls: [] })).run()).rejects.toThrow('empty response content')
+    for (const calls of [[], {}, [tool('cabin_control', {}), tool('cabin_control', {})]]) {
+      await expect(harness(completion({ tool_calls: calls }, 'tool_calls')).run()).rejects.toThrow('expected exactly one tool call')
+    }
+  })
+
   it('covers response body reading and abort-ignoring fetch with one deadline', async () => {
     for (const phase of ['headers', 'body']) {
       let signal: AbortSignal | null | undefined

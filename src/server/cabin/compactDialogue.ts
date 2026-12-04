@@ -383,12 +383,14 @@ export async function requestCompactDialogue(input: CompactDialogueInput): Promi
   }
   const message = choice.message
   if (message.function_call != null) fail('legacy function_call is unsupported')
-  if (input.toolsEnabled === false && message.tool_calls != null) fail('tools are disabled')
-  if (message.tool_calls != null && (!Array.isArray(message.tool_calls) || message.tool_calls.length !== 1)) fail('expected exactly one tool call')
-  if (Array.isArray(message.tool_calls)) {
+  const toolCalls = message.tool_calls
+  const emptyTextCalls = Array.isArray(toolCalls) && toolCalls.length === 0 && choice.finish_reason === 'stop'
+  if (toolCalls != null && !emptyTextCalls) {
+    if (input.toolsEnabled === false) fail('tools are disabled')
+    if (!Array.isArray(toolCalls) || toolCalls.length !== 1) fail('expected exactly one tool call')
     if (choice.finish_reason !== 'tool_calls') fail('inconsistent tool finish reason')
     try {
-      return { ...parseTool(message.tool_calls[0], currentIntent(input.text), input), ...metrics }
+      return { ...parseTool(toolCalls[0], currentIntent(input.text), input), ...metrics }
     } catch (error) {
       if (error instanceof Error && error.message.startsWith('Compact dialogue:')) throw new CompactToolRejectionError(error.message)
       throw error

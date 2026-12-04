@@ -78,7 +78,8 @@ try {
   const runtime = { store: { db }, authService: { listAllOrganizations: () => ({ organizations: [{ id: 'smoke' }] }) },
     createSession: () => { agentCreations++; throw new Error('Compact mode must not create Agent') } } as unknown as RuntimeService
   const api = createCabinApi({ config: { rootDir, cabin: settings } as ServerConfig, runtime })
-  await api.prepareShortDialogue()
+  const prewarm = await api.prepareShortDialogue()
+  await prewarm?.()
   if (controls || statusQueries || orderCalls || broadcasts || agentCreations) throw new Error('Prewarm side effect')
   cabin = http.createServer(async (req, res) => {
     if (!await api.handle(req, res, new URL(req.url!, 'http://localhost').pathname)) { res.writeHead(404); res.end() }

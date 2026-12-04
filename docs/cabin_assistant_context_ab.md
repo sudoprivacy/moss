@@ -8,7 +8,7 @@
 {"cabin":{"dialogueMode":"assistant-short","conversationLanguageMode":"enabled","shortRulesPrewarm":true}}
 ```
 
-启用短规则时，主 HTTP 端口在助手及已启用技能通过校验后开放。`shortRulesPrewarm` 默认关闭。开启后，在监听前用合成上下文调用一次同一模型，仅准备提示前缀。启动日志中的 `PREWARM` 和 `usage` 可用于排查模型超时与缓存命中。回退时设 `dialogueMode` 为 `compact` 并重启测试容器。
+启用短规则时，主 HTTP 端口在助手及已启用技能通过校验后开放。`shortRulesPrewarm` 默认关闭。开启后，服务开始监听，再用合成上下文在后台调用一次模型。预热成功记录 `PREWARM` 和 `usage`，失败记录 `Cabin dialogue prewarm failed` 告警，服务继续接受请求。回退时设 `dialogueMode` 为 `compact` 并重启测试容器。
 
 助手配置 `ruleFile` 和每个启用技能的 `SKILL.md` 是规则来源。对应目录的 `CABIN_RULES.md` 第一行为 `source-sha256: <摘要>`，其余正文是人工核对过的乘客服务规则。发布时对照源文件复核短规则，再用以下命令计算首行摘要。四份短规则合计上限 6 KiB。安装目录中的短规则优先。缺少短规则时会尝试工作目录中的发行版副本，校验同一个源摘要。原文件缺失或摘要不符时，启动校验会报出路径。对现场缺失的 `cabin-hardware-control/SKILL.md`，先从匹配版本的备份或镜像恢复到测试副本。保留管理员已编辑的源文件。
 
