@@ -319,6 +319,17 @@ export class SudoworkIdentityService {
     return this.startSession(user, phone, 'password', input.deviceId, input.nowSeconds)
   }
 
+  /** A device authorization the signed-in user approved in the browser (RFC 8628). */
+  async startSessionForApprovedDevice(input: { userId: string; deviceId?: string }): Promise<SudoworkLegacySession> {
+    const user = await this.options.authDb.getUserById(input.userId)
+    if (!user) throw new SudoworkIdentityError(401, '登录凭证已失效，请重新登录')
+    if (user.status !== 'active') throw new SudoworkIdentityError(403, '该账户已被禁用，请联系管理员')
+    const phone = (await this.options.identities.findAuthIdentityByUser(user.id, 'phone', 'sudowork'))?.normalizedSubject
+    if (!phone) throw new SudoworkIdentityError(403, '该账户未绑定手机号')
+    await this.options.authDb.updateUserLastLogin(user.id)
+    return this.startSession(user, phone, 'sms', input.deviceId)
+  }
+
   async startSessionForCanonicalUser(input: {
     userId: string
     account: string

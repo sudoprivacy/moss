@@ -1,1 +1,0 @@
-export const NOTEBOOK_EDIT_TOOL_NAME = 'notebook_edit'

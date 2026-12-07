@@ -1,30 +1,11 @@
 node_modules/
 dist/
-.DS_Store
-*.log
-.claude/
-/memory/
-tmp/
-ui/dist/
-ui/node_modules/
-bin/
+web/node_modules/
+web/dist/
 data/
-data-cabin-dev/
-data-cabin-mock/
-server.cabin.local.json
-server.cabin.mock.json
-sudocode/
-.scode/
-ui/electron-direct.mjs
-tests/
-
-# Staged sudocode clone for deploy/server.Dockerfile.local (see build-server-local.sh)
-.sudocode-build-context/
-
-# Nexus writes its encrypted vault (incl. master.key) here when run without an
-# explicit --data-dir; never commit this local runtime data.
-nexus-data/
-
-# Python deployment tooling
-__pycache__/
-/.moss-image-tools/
+*.db
+*.db-shm
+*.db-wal
+.env
+*.env
+.DS_Store

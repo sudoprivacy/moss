@@ -1,29 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { ensureBillingSchema } from '../billing/billingSchema.js'
-import { ensureCatalogSchema } from '../catalog/catalogSchema.js'
-import { ensureClientPolicySchema } from '../configuration/clientPolicyRepository.js'
-import { ensureConfigAvailabilitySchema } from '../configuration/configAvailabilitySchema.js'
-import { ensurePlatformIntegrationSettingsSchema } from '../configuration/platformIntegrationSettingsRepository.js'
-import { ensureOrganizationModelSettingsSchema } from '../configuration/organizationModelSettingsRepository.js'
-import { ensureDifySchema } from '../dify/difySchema.js'
-import { ensureIdentitySchema } from '../identity/identityRepository.js'
 import { runInTransaction } from '../storage/sqliteUnitOfWork.js'
-
-export function ensureSqliteCompatibilityDomainSchemas(
-  db: DatabaseSync,
-  options: { legacyClientCronEnabled?: boolean } = {},
-): void {
-  runInTransaction(db, () => {
-    ensureIdentitySchema(db, options)
-    ensureCatalogSchema(db)
-    ensureConfigAvailabilitySchema(db)
-    ensureClientPolicySchema(db)
-    ensureOrganizationModelSettingsSchema(db)
-    ensurePlatformIntegrationSettingsSchema(db)
-    ensureDifySchema(db)
-    ensureBillingSchema(db)
-  })
-}
 
 export function ensureCompatibilityCounterTable(db: DatabaseSync): void {
   db.exec(`

@@ -56,7 +56,12 @@ export function registerSudoworkBillingRoutes(
 
   app.post('/api/v1/recharge/callback', async context => {
     try {
-      await billing().handlePaymentCallback(await body(context))
+      // Fuiou posts the encrypted envelope as a form; JSON is accepted for older relays.
+      const type = context.req.header('Content-Type') ?? ''
+      const payload = type.includes('application/x-www-form-urlencoded') || type.includes('multipart/form-data')
+        ? Object.fromEntries(Object.entries(await context.req.parseBody()).filter(([, value]) => typeof value === 'string'))
+        : await body(context)
+      await billing().handlePaymentCallback(payload)
       return context.text('success')
     } catch {
       return context.text('fail', 500)
@@ -159,7 +164,7 @@ export function registerSudoworkBillingRoutes(
     const data = await billing().adjustUserPoints({
       actor, legacyUserId: Number(context.req.param('id')), amount: Number(value.amount),
       operation: value.operation, reason: typeof value.reason === 'string' ? value.reason : undefined,
-      syncSudorouter: value.sync_sudorouter === true, idempotencyKey: idempotencyKey(context),
+      idempotencyKey: idempotencyKey(context),
     })
     return context.json({ success: true, msg: '积分调整成功', data })
   })

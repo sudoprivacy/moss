@@ -44,7 +44,7 @@ export interface SudoworkBillingPort {
   syncOrder(input: { actor: IdentityActor; orderNo: string; idempotencyKey?: string }): Promise<unknown>
   adjustUserPoints(input: {
     actor: IdentityActor; legacyUserId: number; amount: number; operation: unknown
-    reason?: string; syncSudorouter?: boolean; idempotencyKey?: string
+    reason?: string; idempotencyKey?: string
   }): Promise<unknown>
   rechargeUser(input: {
     actor: IdentityActor; legacyUserId: number; points: number; reason?: string
@@ -355,7 +355,7 @@ export class SudoworkBillingService implements SudoworkBillingPort {
 
   async adjustUserPoints(input: {
     actor: IdentityActor; legacyUserId: number; amount: number; operation: unknown
-    reason?: string; syncSudorouter?: boolean; idempotencyKey?: string
+    reason?: string; idempotencyKey?: string
   }): Promise<unknown> {
     const user = await this.requireLegacyUser(input.legacyUserId)
     await this.assertPersonalBilling(user.orgId)
@@ -365,15 +365,7 @@ export class SudoworkBillingService implements SudoworkBillingPort {
       throw new SudoworkBillingError(400, '积分操作必须是 add 或 subtract')
     }
     const delta = input.operation === 'subtract' ? -input.amount : input.amount
-    if (!input.syncSudorouter) {
-      const result = await this.options.wallet.post({
-        ownerType: 'user', ownerId: user.id, deltaUnits: delta,
-        entryType: delta < 0 ? 'DEDUCT' : 'ADJUST', sourceType: 'admin_adjustment',
-        sourceId: input.idempotencyKey ?? randomUUID(),
-        memo: input.reason ?? '管理员调整', actorUserId: input.actor.userId, orgId: user.orgId,
-      }, this.context(input.idempotencyKey, 'adjust-points'))
-      return { amount: delta, new_balance: result.balanceAfterUnits, quota_delta: 0, new_quota: await this.externalQuota(user.id), sudorouter_success: true, sudorouter_error: null }
-    }
+    // SudoRouter holds the balance, so an adjustment always changes the router quota.
     const external = await this.requireExternal(user.id)
     const result = await this.options.coordinator.adjustPoints({
       ownerType: 'user', ownerId: user.id, orgId: user.orgId,

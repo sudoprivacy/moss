@@ -4,14 +4,15 @@ import { mkdirSync } from 'fs'
 import { dirname, join } from 'path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { SqliteDriver, type DbDriver, type SqlParam } from '../db/driver.js'
-import type { DirectConnectStore } from '../db.js'
-import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
+
+/** A shared connection: one sqlite handle or postgres pool used by every store. */
+export interface SharedDatabase {
+  dbPath: string
+  db?: DatabaseSync
+  driver: DbDriver
+}
 import type { RechargeOrder, RechargeSyncStatus, RefundRecord } from '../credits/recharge.js'
 import { runInTransaction } from '../storage/sqliteUnitOfWork.js'
-import { ZONE_BINDING_TABLES_DDL } from '../zones/binding/schema.js'
-import { resolveZoneBindingConfig, type ZoneBindingConfig } from '../zones/binding/config.js'
-import { insertDefaultBindingIntent, isZoneIdOccupiedByOtherOrg } from '../zones/binding/bindingRepository.js'
-import { tryDefaultZoneIdCandidate } from '../zones/binding/zoneIdPolicy.js'
 import { ACCOUNT_MEMBERSHIP_SCHEMA, ACCOUNT_MEMBERSHIP_BACKFILL } from '../identity/accountMemberships.js'
 
 export type AuthCenterOrganization = {
@@ -297,14 +298,6 @@ function mapApiKey(row: SqlRow): AuthCenterApiKey {
   }
 }
 
-export function getDefaultAuthCenterDbPath(): string {
-  return join(getClaudeConfigHomeDir(), 'authcenter.db')
-}
-
-export function getDefaultAuthCenterJsonPath(): string {
-  return join(getClaudeConfigHomeDir(), 'auth-center', 'store.json')
-}
-
 export class AuthCenterDb {
   readonly db: DatabaseSync | undefined
   // Async DB seam (HA PostgreSQL support). In the shared-store construction
@@ -323,19 +316,15 @@ export class AuthCenterDb {
   // immutable value. Populated by loadSecretCache() and kept fresh by setConfig.
   #jwtSecret: string | null = null
   #issuer: string | null = null
-  // Zone binding intent 走 env-resolved 配置（nexus_deployment_id 等）；
-  // 未配置 /v2 endpoint 时 binding 仍写入并保持 pending（§8.7 验收语义），
-  // 由 reconciler 在配置可用后收敛。
-  readonly #zoneBindingConfig: ZoneBindingConfig = resolveZoneBindingConfig()
 
-  constructor(dbOrPath: string | DatabaseSync | DirectConnectStore, dbPath?: string) {
+  constructor(dbOrPath: string | DatabaseSync | SharedDatabase, dbPath?: string) {
     // Shared-store form (the production path): shares the store's driver so
     // every store funnels through one connection/Pool — sqlite keeps its own
     // SqliteDriver over the same DatabaseSync handle (zero behaviour change),
     // postgres shares the PgDriver Pool and skips the sqlite-only schema init
     // (tables come from pg_schema.ts, applied by openStoreAsync).
     if (typeof dbOrPath !== 'string' && !(dbOrPath instanceof DatabaseSync)) {
-      const store = dbOrPath as DirectConnectStore
+      const store = dbOrPath as SharedDatabase
       this.dbPath = store.dbPath
       this.db = store.db
       this.#ownsConnection = false
@@ -752,31 +741,6 @@ export class AuthCenterDb {
       `)
     }
 
-    // Zone binding 三表（§8.7；SQLite 路径。PG 路径由 pg_schema.ts 提供）
-    this.db.exec(ZONE_BINDING_TABLES_DDL)
-    this.ensureColumn(
-      'zone_binding_outbox',
-      'grant_source_id',
-      'ALTER TABLE zone_binding_outbox ADD COLUMN grant_source_id TEXT',
-    )
-    // B-3 expand-only：org_zone_bindings 的 observed 快照列（老库补齐；fresh
-    // install 由上方 DDL 直接带列，ensureColumn 幂等跳过）。时间戳遵循约定：
-    // 落库 BIGINT 毫秒，wire RFC 3339 由出参转换。
-    for (const [column, ddl] of [
-      ['observed_display_name', 'ALTER TABLE org_zone_bindings ADD COLUMN observed_display_name TEXT'],
-      ['observed_zone_status', 'ALTER TABLE org_zone_bindings ADD COLUMN observed_zone_status TEXT'],
-      ['observed_revision', 'ALTER TABLE org_zone_bindings ADD COLUMN observed_revision TEXT'],
-      ['observed_grant_status', 'ALTER TABLE org_zone_bindings ADD COLUMN observed_grant_status TEXT'],
-      ['observed_grant_source', 'ALTER TABLE org_zone_bindings ADD COLUMN observed_grant_source TEXT'],
-      ['grant_expires_at', 'ALTER TABLE org_zone_bindings ADD COLUMN grant_expires_at BIGINT'],
-      ['observed_at', 'ALTER TABLE org_zone_bindings ADD COLUMN observed_at BIGINT'],
-      // 1A expand-only：binding 写入方（policy 派生 default / 管理面显式）——
-      // 收敛器的跨 org 占用兜底仅对 policy 生效（managed 是显式管理决策）。
-      // 存量行落 DEFAULT 'policy'（保持修复前的守护语义，无回退风险）。
-      ['origin', "ALTER TABLE org_zone_bindings ADD COLUMN origin TEXT NOT NULL DEFAULT 'policy' CHECK (origin IN ('policy', 'managed'))"],
-    ] as const) {
-      this.ensureColumn('org_zone_bindings', column, ddl)
-    }
     this.db.exec(ACCOUNT_MEMBERSHIP_SCHEMA + ACCOUNT_MEMBERSHIP_BACKFILL)
   }
 
@@ -873,36 +837,15 @@ export class AuthCenterDb {
   }
 
   // Organization operations
-  // §8.7 事务规则：insert organization → insert binding intent → insert
-  // outbox → commit，同一本地事务；事务内不调用 Nexus（reconciler 异步收敛）。
-  // 本方法是全部 7 个 Org 创建入口（bootstrap / phone signup / OAuth 首登 /
-  // admin create / phone import / legacy import / backfill 脚本）的汇聚点，
-  // binding 接入只落在这里——外层已有事务时 driver.transaction 为 join 语义。
   async createOrganization(
     id: string,
     name: string,
     createdAt: number,
     extOrgId: string | null = null,
-    options: { skipZoneBinding?: boolean } = {},
   ): Promise<void> {
-    const now = Date.now()
-    await this.driver.transaction(async () => {
-      await this.driver.run(`
-        INSERT INTO organizations (id, name, ext_org_id, created_at) VALUES (?, ?, ?, ?)
-      `, [id, name, extOrgId, createdAt])
-      // 低-15②：skipZoneBinding 仅供存量迁移（migrateFromJson）使用——org id
-      // 含 zone-id 非法字符的历史数据、或 default zone 候选被其他 org 占用
-      // （高①碰撞，zoneIdPolicy 去连字符+截断所致）时跳过 binding 写入（org
-      // 行照插，binding 由 backfill 补），不再让 defaultZoneIdCandidate 的
-      // throw 连 org INSERT 一并回滚。其余 6 个入口不传该参数，行为不变。
-      if (!options.skipZoneBinding) {
-        await insertDefaultBindingIntent(this.driver, {
-          orgId: id,
-          nexusDeploymentId: this.#zoneBindingConfig.nexusDeploymentId,
-          now,
-        })
-      }
-    })
+    await this.driver.run(`
+      INSERT INTO organizations (id, name, ext_org_id, created_at) VALUES (?, ?, ?, ?)
+    `, [id, name, extOrgId, createdAt])
   }
 
   async getOrganization(id: string): Promise<AuthCenterOrganization | null> {
@@ -2096,30 +2039,8 @@ export class AuthCenterDb {
   async migrateFromJson(jsonStore: AuthCenterStore): Promise<void> {
     await this.driver.transaction(async () => {
       // Migrate organizations
-      // 低-15②：org id 含 zone-id 非法字符的历史数据（非 UUID）预判跳过
-      // binding 写入（org 行照插，binding 由 backfill 补）——不再回滚整个
-      // 迁移（与 backfill 的 invalid 语义对齐）。
       for (const org of jsonStore.organizations) {
-        const zoneIdCandidate = tryDefaultZoneIdCandidate(org.id)
-        let skipZoneBinding: boolean
-        if (!zoneIdCandidate.ok) {
-          console.warn(`[migrateFromJson] org ${org.id} 的 zone-id 候选非法（${zoneIdCandidate.refusal.kind}），跳过 default binding 写入——由 zone-backfill 补齐`)
-          skipZoneBinding = true
-        } else {
-          // 高①A：候选合法仍可能与其他 org 碰撞（zoneIdPolicy 去连字符+截断，
-          // JSON 存量 org.id 为任意字符串）——同事务内可见先插入 org 的 binding
-          // 行，占用即跳过，语义与候选非法一致（org 行照插，绝不自动共享 Zone）。
-          const zoneOccupied = await isZoneIdOccupiedByOtherOrg(this.driver, {
-            zoneId: zoneIdCandidate.zoneId,
-            nexusDeploymentId: this.#zoneBindingConfig.nexusDeploymentId,
-            orgId: org.id,
-          })
-          if (zoneOccupied) {
-            console.warn(`[migrateFromJson] org ${org.id} 的 default zone 候选 ${zoneIdCandidate.zoneId} 已被其他组织占用，跳过 default binding 写入`)
-          }
-          skipZoneBinding = zoneOccupied
-        }
-        await this.createOrganization(org.id, org.name, org.createdAt, null, { skipZoneBinding })
+        await this.createOrganization(org.id, org.name, org.createdAt, null)
       }
 
       // Migrate departments

@@ -1,0 +1,21 @@
+# Example single-host deployment. Secrets come from sudocloud.env (never commit it).
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis-data:/data]
+  sudocloud:
+    image: sudocloud:latest
+    restart: unless-stopped
+    depends_on: [redis]
+    env_file: sudocloud.env
+    environment:
+      SUDOCLOUD_REDIS_URL: redis://redis:6379
+    volumes:
+      - sudocloud-data:/data
+      - ./sudocloud.json:/etc/sudocloud/sudocloud.json:ro
+    ports: ["127.0.0.1:43200:43200"]
+volumes:
+  redis-data:
+  sudocloud-data:

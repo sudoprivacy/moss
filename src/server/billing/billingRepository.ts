@@ -420,7 +420,7 @@ export class BillingRepository {
       input.id, input.action, input.aggregateType, input.aggregateId,
       input.actorUserId ?? null, input.orgId ?? null, input.contextSource,
       input.idempotencyKey, JSON.stringify(input.payload), input.createdAt,
-    ]).then(() => undefined)
+    ]).then(changes => changes > 0)
   }
 
   async countAuditEvents(idempotencyKey: string): Promise<number> {

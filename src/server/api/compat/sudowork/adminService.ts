@@ -1,4 +1,4 @@
-import type { OrganizationBillingService, CreateOrganizationModelInput } from '../../../billing/organizationBillingService.js'
+import { quotaToPoints } from '../../../billing/sudorouterAdapter.js'
 import { randomUUID } from 'node:crypto'
 import type { CommandContext } from '../../../application/commandContext.js'
 import { onlineCommandContext } from '../../../application/commandContext.js'
@@ -57,6 +57,9 @@ export interface LegacyManagedUserDto {
   quota: number
   used_quota: number
   balance: number
+  balance_usd: number | null
+  used_usd: number | null
+  balance_synced_at: number | null
   login_type: 0 | 1 | 2
   created_at: number
 }
@@ -78,9 +81,10 @@ export class SudoworkAdministrationService {
     private readonly authDb: AuthCenterDb,
     private readonly options: {
       getDifyFeatureFlags?: () => { enabled: boolean; missingEnv: string[] }
-      modelBilling?: OrganizationBillingService
       defaultInitialQuota?: number
       accountProvisioner?: Pick<SudorouterAccountService, 'ensureAccount'>
+      /** Keep the user's SudoRouter account enabled exactly when the user may sign in. */
+      onRouterAccessChange?: (userId: string, orgId: string, enabled: boolean) => Promise<void>
     } = {},
   ) {
     this.billing = new BillingRepository(authDb.driver)
@@ -108,7 +112,6 @@ export class SudoworkAdministrationService {
     name: string
     code: string
     creditPool?: number
-    modelBilling?: CreateOrganizationModelInput
     logo?: string | null
     appName?: string | null
     topName?: string | null
@@ -126,10 +129,8 @@ export class SudoworkAdministrationService {
       aboutName: input.aboutName,
       appCompanyName: input.appCompanyName,
       loginDescription: input.loginDescription,
-      initialCreditUnits: input.creditPool ?? 10_000,
-      modelBilling: input.modelBilling,
+      initialCreditUnits: input.creditPool ?? 0,
     }, this.context(input.idempotencyKey), input.actor)
-    if (this.options.modelBilling) await this.options.modelBilling.retryOrganization(created.organization.id, input.name).catch(() => {})
     return {
       id: created.legacyEnterpriseId,
       name: created.organization.name,
@@ -181,14 +182,13 @@ export class SudoworkAdministrationService {
     const orgId = input.enterpriseId === undefined
       ? input.actor.orgId
       : await this.requireOrganizationId(input.enterpriseId)
-    const isShared = await this.options.modelBilling?.isShared(orgId) ?? false
     const invitations = await this.organizations.createInvitations({
       orgId,
       count: Math.min(Math.max(input.count || 1, 1), 100),
-      initialCreditUnits: isShared ? 0 : input.initialQuotaUsd == null
+      initialCreditUnits: input.initialQuotaUsd == null
         ? sudoworkQuotaToCreditUnits(this.options.defaultInitialQuota ?? 100_000)
         : sudoworkUsdToCreditUnits(input.initialQuotaUsd),
-      legacyInitialQuotaUsd: isShared ? null : input.initialQuotaUsd ?? null,
+      legacyInitialQuotaUsd: input.initialQuotaUsd ?? null,
     }, codeFactory ?? generateInvitationCode, input.actor)
     return { codes: invitations.map((item) => item.code), count: invitations.length }
   }
@@ -401,13 +401,25 @@ export class SudoworkAdministrationService {
   async manageUser(input: { actor: IdentityActor; userId: number; action: 'enable' | 'disable' }): Promise<1 | 2> {
     const resolved = await this.requireUser(input.userId)
     const status = input.action === 'enable' ? 'active' : 'disabled'
+    if (input.action === 'disable') await this.syncRouterAccess(resolved.resourceId, resolved.orgId, false)
     await this.organizations.updateUser(resolved.resourceId, { status }, input.actor)
+    if (input.action === 'enable') await this.syncRouterAccess(resolved.resourceId, resolved.orgId, true)
     return input.action === 'enable' ? 1 : 2
   }
 
   async deleteUser(actor: IdentityActor, legacyId: number): Promise<void> {
     const resolved = await this.requireUser(legacyId)
+    await this.syncRouterAccess(resolved.resourceId, resolved.orgId, false)
     await this.organizations.deleteUser(resolved.resourceId, actor)
+  }
+
+  private async syncRouterAccess(userId: string, orgId: string, enabled: boolean): Promise<void> {
+    if (!this.options.onRouterAccessChange) return
+    try {
+      await this.options.onRouterAccessChange(userId, orgId, enabled)
+    } catch {
+      throw new SudoworkAdministrationError(502, enabled ? 'SudoRouter 账户启用失败，请稍后重试' : 'SudoRouter 账户停用失败，请稍后重试')
+    }
   }
 
   async listMembers(actor: IdentityActor): Promise<LegacyManagedUserDto[]> {
@@ -421,12 +433,10 @@ export class SudoworkAdministrationService {
     if (await this.identities.hasOperationAudit(key)) return
     const target = await this.requireManagedUser(input.actor, input.legacyUserId)
     if (target.status !== 'pending') throw new SudoworkAdministrationError(400, '用户不是待审批状态')
-    const isShared = await this.options.modelBilling?.isShared(target.orgId) ?? false
-    if (isShared) await this.options.modelBilling!.provisionMemberAccount(target.orgId, target.id)
     await this.authDb.driver.transaction(async () => {
       const current = (await this.identities.getWallet('user', target.id))?.balanceUnits
       if (current === undefined) throw new SudoworkAdministrationError(404, '用户不存在')
-      const adjustment = isShared ? 0 : 100 - current
+      const adjustment = 100 - current
       if (adjustment !== 0) {
         await this.wallet.post({
           ownerType: 'user', ownerId: target.id, deltaUnits: adjustment,
@@ -438,7 +448,7 @@ export class SudoworkAdministrationService {
       await this.organizations.updateUser(target.id, { status: 'active' }, input.actor)
       await this.writeUserAudit({
         key, actor: input.actor, target, legacyUserId: input.legacyUserId,
-        action: 'USER_APPROVE', path: '/api/v1/admin/approve', response: isShared ? { status: 1, billing_mode: 'organization_shared' } : { status: 1, balance: 100 },
+        action: 'USER_APPROVE', path: '/api/v1/admin/approve', response: { status: 1, balance: 100 },
       })
     })
   }
@@ -448,7 +458,6 @@ export class SudoworkAdministrationService {
     if (await this.identities.hasOperationAudit(key)) return
     const target = await this.requireManagedUser(input.actor, input.legacyUserId)
     if (target.status !== 'pending') throw new SudoworkAdministrationError(400, '用户不是待审批状态')
-    await this.options.modelBilling?.beforeMemberChange(target.orgId, target.id, 'disabled')
     await this.authDb.driver.transaction(async () => {
       await this.authDb.updateUser(target.id, { status: 'disabled' })
       await this.writeUserAudit({
@@ -466,7 +475,6 @@ export class SudoworkAdministrationService {
     if (await this.billing.countOwnerLedgerEntries('user', target.id) > 0) {
       throw new SudoworkAdministrationError(409, '用户已有账本记录，不能删除')
     }
-    await this.options.modelBilling?.beforeMemberChange(target.orgId, target.id, 'deleted')
     await this.authDb.driver.transaction(async () => {
       await this.writeUserAudit({
         key, actor: input.actor, target, legacyUserId: input.legacyUserId,
@@ -689,7 +697,8 @@ export class SudoworkAdministrationService {
     )
     const phoneIdentity = await this.identities.findAuthIdentityByUser(user.id, 'phone', 'sudowork')
     const invitation = await this.identities.getInvitationByUser(user.id)
-    const wallet = await this.identities.getWallet('user', user.id)
+    // SudoRouter holds the balance; this is the last snapshot SudoCloud read from it.
+    const router = await this.billing.getExternalAccount('sudorouter', 'user', user.id)
     if (!profile || !organization) throw new Error('User organization profile is missing')
     return {
       id: await this.requireLegacyId('user', user.id),
@@ -700,9 +709,12 @@ export class SudoworkAdministrationService {
       role: user.role === 'super_admin' ? 'SUPER_ADMIN' : user.role === 'admin' ? 'ENTERPRISE_ADMIN' : 'USER',
       status: user.status === 'pending' ? 0 : user.status === 'active' ? 1 : 2,
       invitation_code: invitation?.code ?? null,
-      quota: wallet?.balanceUnits ?? 0,
-      used_quota: 0,
-      balance: wallet?.balanceUnits ?? 0,
+      quota: router ? quotaToPoints(router.quotaUnits) : 0,
+      used_quota: router ? quotaToPoints(router.usedQuotaUnits) : 0,
+      balance: router ? quotaToPoints(router.quotaUnits) : 0,
+      balance_usd: router ? router.quotaUnits / 500_000 : null,
+      used_usd: router ? router.usedQuotaUnits / 500_000 : null,
+      balance_synced_at: router?.updatedAt ?? null,
       login_type: await this.identities.findAuthIdentityByUser(user.id, 'password', 'moss') ? 1 : 0,
       created_at: user.createdAt,
     }

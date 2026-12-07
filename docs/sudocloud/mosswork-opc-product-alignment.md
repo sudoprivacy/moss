@@ -233,6 +233,8 @@ SudoRouter
 | 启动额度 | 由 SudoRouter 侧负责；SudoCloud 只假设新注册用户一定有足够完成一次部署的额度 |
 | 防刷 | 只允许邀请码注册时不需要额外防刷；保留 moss 现有的短信冷却、每小时上限和注册限流 |
 
+**实现状态（2026-12-07）：** 下表「SudoCloud 负责」的各项已在 moss 的 `sudocloud` 分支实现，客户侧功能已从该分支删除，详见 `docs/sudocloud/implementation-plan.md`。
+
 ### 「组织」的拆分
 
 | | 含义 | 归属 |

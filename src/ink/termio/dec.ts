@@ -1,5 +1,0 @@
-export const DBP = ''
-export const DFE = ''
-export const DISABLE_MOUSE_TRACKING = ''
-export const EXIT_ALT_SCREEN = ''
-export const SHOW_CURSOR = ''

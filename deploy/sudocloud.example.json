@@ -1,0 +1,20 @@
+{
+  "server": { "host": "0.0.0.0", "port": 43200, "publicBaseUrl": "https://agent.sudoprivacy.com", "trustProxy": true },
+  "storage": { "dataDir": "/data" },
+  "sms": {
+    "delivery": "tencent",
+    "tencent": { "sdkAppId": "", "signName": "", "templateId": "", "signId": "", "region": "ap-guangzhou" }
+  },
+  "sudorouter": {
+    "baseUrl": "https://api.sudorouter.ai",
+    "modelServiceUrl": "https://api.sudorouter.ai/v1",
+    "adminUserId": "1",
+    "preferredModels": ["gpt-5.4", "gpt-5.4-mini"]
+  },
+  "recharge": {
+    "enabled": false,
+    "usdToCnyRate": 7.3,
+    "fuiou": { "testMode": false, "merchantCode": "", "apiUrl": "", "refundUrl": "", "merchantPrivateKeyFile": "", "fuiouPublicKeyFile": "" }
+  },
+  "operator": { "phone": "", "name": "运营管理员" }
+}

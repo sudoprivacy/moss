@@ -1,3 +1,0 @@
-export const FILE_EDIT_TOOL_NAME = 'file_edit'
-export const CLAUDE_FOLDER_PERMISSION_PATTERN = ''
-export const GLOBAL_CLAUDE_FOLDER_PERMISSION_PATTERN = ''

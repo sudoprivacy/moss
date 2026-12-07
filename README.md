@@ -1,86 +1,67 @@
-# Moss Server
+# SudoCloud
 
-Moss Server 是多用户 AI coding agent 服务。完整客户套件包含 Moss Server、Nexus、Sudocode 和 SudoWork，
-由配套 `sudostack` 仓库统一装配，使用 Caddy 提供 HTTPS 入口。
-Moss Server 与 Nexus 使用独立镜像、独立 Kubernetes Deployment；Sudocode 会话按需运行在 gVisor Pod 中。
-业务服务由 k3s 管理，宿主机 systemd 只管理 k3s 基础设施。
+SudoCloud is the operator platform of Sudo Enterprise. It manages the relationship between us and each customer:
 
-## 完整套件一键部署
+- **Accounts.** Phone + SMS sign-in. Registration requires an invitation code issued by an operator.
+- **SudoRouter access.** Each customer gets one SudoRouter account and key. Customers can reveal or reset the key, and freezing a customer disables the router account.
+- **Device login** (RFC 8628) for the SudoCode deployment wizard. The customer approves the terminal in a browser, so no SMS code is ever typed into the terminal.
+- **Balance, top-ups and usage.** SudoRouter (new-api) is the only balance ledger. SudoCloud takes payments (Fuiou) or credit applications and credits the router. Usage is read from the router logs.
+- **Operator console.** Covers customers, invitation codes and customer groups, recharge orders, credit applications, manual adjustments, settings and the audit log.
 
-**单节点 k3s 一键部署已在 `10.0.1.180` 验证可用。** 当前交付版本为
-`atlas-mvp-0.1.0-k3s.20261012`，完整包约 3.2 GiB。
-这是内部候选包；公网 `moss/server/latest/install.sh` 尚未更新，不能用它安装本套件。
+Everything inside a customer's own organization lives in **Mosswork**, deployed at the customer: employees, departments, agents, knowledge, chat. This repository was created from moss (branch `sudocloud`), with all customer-side features removed. See `docs/sudocloud/` for the product scope and the decisions behind it.
 
-目标机要求 Linux amd64、root/sudo、Python 3.9+、curl、tar、gzip、flock、openssl 和 sha256sum，
-预留 80、443、8443 端口。当前已验证 Ubuntu 22.04.4。
-完整包包含镜像、k3s、gVisor、Helm 和安装工具，客户机无需安装 Docker 或 Node.js。
+## Layout
 
-内部环境可从验收机取得安装包与校验文件，再一起交付到客户服务器：
+| Path | Content |
+|---|---|
+| `src/server/sudocloud/` | Entry point, configuration, composition, device authorization, account service, encrypted secret vault, settings |
+| `src/server/api/compat/sudowork/` | HTTP API (auth, registration, admin, billing, usage). Routes and envelopes are kept compatible with existing Sudowork clients |
+| `src/server/billing/`, `src/server/credits/` | Wallet ledger, recharge orders, refunds, credit applications, SudoRouter and Fuiou adapters |
+| `src/server/identity/`, `src/server/authCenter/` | Users, organizations (customer groups), invitations, legacy tokens, SMS verification |
+| `web/` | Customer portal (`/`), device approval page (`/device`), operator console (`/console`) |
+| `deploy/` | Example configuration and Compose file |
 
-```bash
-scp root@10.0.1.180:/root/atlas-mvp-0.1.0-k3s.20261012-amd64.tar .
-scp root@10.0.1.180:/root/atlas-mvp-0.1.0-k3s.20261012-amd64.tar.sha256 .
+## Running locally
+
+Requirements: Node 22.13+ (it uses `node:sqlite`), Redis, and a SudoRouter (the sudoprivacy new-api fork) with an admin access token.
+
+```sh
+npm ci && (cd web && npm ci && npm run build)
+export SUDOCLOUD_JWT_SECRET=$(openssl rand -hex 32)      # signs sessions
+export SUDOCLOUD_SECRET_KEY=$(openssl rand -hex 32)      # encrypts stored SudoRouter keys
+export SUDOCLOUD_REDIS_URL=redis://127.0.0.1:6379
+export SUDOROUTER_API_TOKEN=...                          # SudoRouter admin access token
+export SUDOCLOUD_OPERATOR_PASSWORD=...                   # operator console password
+cp deploy/sudocloud.example.json sudocloud.json          # set publicBaseUrl, sudorouter, operator.phone, sms
+npm run dev
 ```
 
-在客户服务器上校验、解包，然后执行安装。将 `ATLAS_HOST` 改为客户服务器的 IPv4 地址或已解析到该机的域名：
+With `"sms": { "delivery": "log" }`, verification codes are written to the server log. Use this only for development.
 
-```bash
-sha256sum -c atlas-mvp-0.1.0-k3s.20261012-amd64.tar.sha256
-mkdir -p atlas-k3s
-tar -xf atlas-mvp-0.1.0-k3s.20261012-amd64.tar -C atlas-k3s
-cd atlas-k3s
-ATLAS_HOST=10.0.1.180
-sudo bash install-atlas.sh --host "$ATLAS_HOST" --root /data/atlas --manage-k3s
-```
+| Command | Purpose |
+|---|---|
+| `npm test` | Unit and integration tests (in-memory SQLite, fake SudoRouter) |
+| `npm run typecheck` | TypeScript, whole tree |
+| `npm run build` | Bundle the server into `dist/sudocloud.mjs` |
+| `docker build -t sudocloud .` | Server and web app in one image (runs as `node`, data in `/data`) |
 
-确认校验结果为 `OK` 后再解包。包的 SHA256 为：
+## Configuration
 
-```text
-d771e95c683b0107424051ac95447a66b8298ab86421b514bc4f98ebf9b8fabf
-```
+The JSON file holds non-secret settings; see `deploy/sudocloud.example.json`. Secrets come only from the environment:
 
-`--manage-k3s` 允许安装器安装或重启 k3s，并关闭内置 Traefik，让 Caddy 使用上述端口。
-必须使用完整安装包；仅复制源码中的 `install-atlas.sh` 无法安装。
+| Variable | Purpose |
+|---|---|
+| `SUDOCLOUD_JWT_SECRET` | Session signing (≥ 32 characters) |
+| `SUDOCLOUD_SECRET_KEY` | 32-byte key (hex or base64) for the encrypted key vault. Keep it: stored keys cannot be read without it |
+| `SUDOCLOUD_REDIS_URL` | Sessions, SMS codes, rate limits |
+| `SUDOROUTER_API_TOKEN` | SudoRouter management token |
+| `SUDOCLOUD_OPERATOR_PASSWORD` | Creates the operator (`operator.phone`) on first start |
+| `TENCENT_SMS_SECRET_ID` / `TENCENT_SMS_SECRET_KEY` | Required when `sms.delivery` is `tencent` |
+| `FUIOU_MERCHANT_PRIVATE_KEY_FILE` / `FUIOU_PUBLIC_KEY_FILE` | Fuiou keys, when online payment is enabled |
 
-## 访问与首次配置
+On the SudoRouter side, the starter credit for new customers is `QuotaForNewUser`. SudoCloud grants nothing on top of it.
 
-| 用途 | 地址或位置（将 `<host>` 替换为安装时的地址） |
-| --- | --- |
-| SudoWork | `https://<host>`，登录页选择“密码登录” |
-| Moss 管理后台 | `https://<host>:8443/admin/` |
-| 初始管理员账号和随机密码 | 目标机 `/data/atlas/admin-credentials.txt`，仅 root 可读 |
-| 默认测试 CA | 目标机 `/data/atlas/tls/ca.crt`，导入访问端的受信任证书库 |
+## Known limits
 
-Caddy 统一承接入口；两套应用都使用 `/api/v1`，因此分别使用 443 和 8443。
-默认生成 90 天测试证书。使用客户证书时，在首次安装命令中同时增加
-`--tls-cert /secure/fullchain.pem --tls-key /secure/key.pem --tls-ca /secure/ca-chain.pem`。
-
-安装器自动验证 HTTPS、WebUI 登录、WebSocket、gVisor 会话和历史记录，验收使用临时模拟模型。
-**真实模型任务需要管理员在 Moss 系统设置中配置客户的 Router 地址和 API Key。**
-
-## 日常管理
-
-```bash
-sudo /data/atlas/status.sh
-sudo /data/atlas/verify.sh
-sudo /data/atlas/start.sh
-sudo /data/atlas/stop.sh
-sudo /data/atlas/restart.sh
-sudo k3s kubectl -n atlas-system logs deployment/moss-server
-sudo k3s kubectl -n atlas-system logs deployment/nexus-broker
-```
-
-业务数据保存在 PVC 中。相同安装包、相同参数重复执行只验证现有安装，不重启 Pod。
-当前候选拒绝不同版本直接覆盖升级。加密冷备份和本机恢复使用 `/data/atlas/backup.sh`、
-`/data/atlas/restore.sh`，密钥准备和完整命令见配套 `sudostack` 仓库的 `docs/deployment/private-k3s.md`。
-
-本次已验证登录、模拟模型对话、重启后续聊、加密备份恢复和重复安装。
-Ubuntu 24.04 空机验收、正式制品签名、跨版本升级失败回滚和跨集群恢复尚未完成；
-验收记录见 `sudostack/docs/deployment/10.0.1.180-acceptance.md`。
-
-## Moss 控制面单独部署与开发
-
-本仓库 `deploy/install.sh` 用于仅部署 Moss/Nexus 的场景，二者在同一 Pod 的独立容器中运行，
-与上述完整套件的独立 Deployment 拓扑不同。使用该入口需要配套版本的发布资产。
-镜像构建、持久化、旧进程迁移和发布说明见 [Moss 控制面部署文档](deploy/README.md)，
-接口见 [Moss Server API](src/server/API.md)。
+- **Storage is SQLite, single instance.** PostgreSQL and multi-instance operation are not wired yet.
+- **Moving an existing moss database needs a one-time migration.** Table names and columns are unchanged, so the database itself carries over. Customers' SudoRouter keys are a different matter: moss stored them in the Nexus vault, and they need a one-time export into `sudocloud_secrets` (or a key reset per customer).

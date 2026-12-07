@@ -96,7 +96,7 @@ void describe('SudoworkBillingService', () => {
     await service.rechargeUser(input)
     assert.equal(router.calls, 1)
     assert.equal((await repository.listRechargeActivities({ limit: 20, offset: 0 })).total, 1)
-    await service.adjustUserPoints({ actor, legacyUserId: 17, amount: 2, operation: 'subtract', syncSudorouter: true, idempotencyKey: 'offline-adjust' })
+    await service.adjustUserPoints({ actor, legacyUserId: 17, amount: 2, operation: 'subtract', idempotencyKey: 'offline-adjust' })
     assert.deepEqual(await service.syncUserQuota({ actor, legacyUserId: 17 }), { quota: 4000, used_quota: 0, balance: 8, total_points: 8 })
     const ledger = await repository.listLedgerEntries({ userId: 'user-1', excludeEntryType: 'OPENING', limit: 10, offset: 0 })
     assert.deepEqual(ledger.list.map(entry => [entry.entryType, entry.deltaUnits]).sort(), [['DEDUCT', -2], ['RECHARGE', 10]])
@@ -120,9 +120,9 @@ void describe('SudoworkBillingService', () => {
     const actor = { userId: 'root-1', orgId: 'org-1', role: 'super_admin' }
     for (const points of [0, -1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER]) {
       await assert.rejects(service.rechargeUser({ actor, legacyUserId: 17, points }), /积分/)
-      await assert.rejects(service.adjustUserPoints({ actor, legacyUserId: 17, amount: points, operation: 'subtract', syncSudorouter: true }), /积分/)
+      await assert.rejects(service.adjustUserPoints({ actor, legacyUserId: 17, amount: points, operation: 'subtract' }), /积分/)
     }
-    await assert.rejects(service.adjustUserPoints({ actor, legacyUserId: 17, amount: 1, operation: 'invalid', syncSudorouter: true }), /操作/)
+    await assert.rejects(service.adjustUserPoints({ actor, legacyUserId: 17, amount: 1, operation: 'invalid' }), /操作/)
     assert.equal(router.calls, 0)
     db.close()
   })
@@ -145,7 +145,7 @@ void describe('SudoworkBillingService', () => {
     const { db, repository, router, service } = await setup()
     const result = await service.adjustUserPoints({
       actor: adminActor, legacyUserId: 17, amount: 100, operation: 'add',
-      reason: '运营补发', syncSudorouter: true, idempotencyKey: 'compat-adjust-1',
+      reason: '运营补发', idempotencyKey: 'compat-adjust-1',
     }) as any
 
     assert.equal(result.new_balance, 100)

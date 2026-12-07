@@ -50,7 +50,7 @@ export function registerSudoworkLegacyAdminRoutes(
   app.get('/api/v1/admin/logs', async context => {
     const actor = await actorFor(context)
     if (!actor) return unauthorized(context)
-    return context.json({ success: true, data: administration().listOperationLogs({ actor, query: query(context) }) })
+    return context.json({ success: true, data: await administration().listOperationLogs({ actor, query: query(context) }) })
   })
   app.get('/api/v1/admin/members', async context => {
     const actor = await actorFor(context)

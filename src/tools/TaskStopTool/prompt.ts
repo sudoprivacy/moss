@@ -1,1 +1,0 @@
-export const TASK_STOP_TOOL_NAME = 'task_stop'
