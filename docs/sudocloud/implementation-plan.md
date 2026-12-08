@@ -52,7 +52,7 @@ Electron `ui/`、旧 `admin/`，以及只被它们引用的代码。
 
 ## 后续（需要决定或外部条件）
 
-- 生产数据迁移：moss 的 Router Key 存在 Nexus vault，迁到 SudoCloud 需要一次性导出到 `sudocloud_secrets`（或逐个重置 Key）。
-- PostgreSQL / 多实例：当前只支持 SQLite 单实例。
-- 本机部署模式：scode 命名空间沙箱会回收后台安装任务（只影响「控制端即目标机」）。可选方案：ops 助手关闭 `sandbox.namespaceRestrictions`，或在有 systemd 的主机上用 `systemd-run` 启动任务。
+- 生产迁移：已实现 `migrate-moss`（可重复执行），操作手册见 `docs/sudocloud/migration.md`，待正式切换时执行。
+- 存储：保持 SQLite 单实例（2026-12-08 决定）。
+- 本机部署模式：部署助手关闭了 scode 命名空间隔离（sudostack#167），已端到端验证。
 - 真实短信、富友真实商户联调。

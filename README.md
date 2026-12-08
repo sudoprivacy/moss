@@ -61,7 +61,10 @@ The JSON file holds non-secret settings; see `deploy/sudocloud.example.json`. Se
 
 On the SudoRouter side, the starter credit for new customers is `QuotaForNewUser`. SudoCloud grants nothing on top of it.
 
+## Moving from moss
+
+`node dist/sudocloud.mjs migrate-moss --moss-db <moss.db> --moss-url <moss>` copies the moss database once and imports customers' SudoRouter keys from the moss admin API. It is safe to re-run. The runbook is in `docs/sudocloud/migration.md`.
+
 ## Known limits
 
 - **Storage is SQLite, single instance.** PostgreSQL and multi-instance operation are not wired yet.
-- **Moving an existing moss database needs a one-time migration.** Table names and columns are unchanged, so the database itself carries over. Customers' SudoRouter keys are a different matter: moss stored them in the Nexus vault, and they need a one-time export into `sudocloud_secrets` (or a key reset per customer).
