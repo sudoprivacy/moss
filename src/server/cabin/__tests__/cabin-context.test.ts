@@ -985,6 +985,9 @@ describe('cabin binding context', () => {
     }
 
     expect(normalizeCabinPassengerReply({
+      userText: '谢谢', reply: '不客气。', context,
+    })).toBe('不客气。')
+    expect(normalizeCabinPassengerReply({
       userText: '你好',
       reply: '您好！我是客舱 AI 乘务员，有什么可以帮助您的吗？',
       context,

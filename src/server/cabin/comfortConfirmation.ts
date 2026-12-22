@@ -1,5 +1,6 @@
 import { comfortActions, type ComfortAction } from './comfortLanguage.js'
 import { withDeadline } from './deadline.js'
+import { isStandaloneThanks } from './greeting.js'
 
 export type ComfortOffer = { id: string; action: ComfortAction; expires: number }
 export type ComfortDecision = 'confirm' | 'decline' | 'modify' | 'unclear' | 'unrelated'
@@ -15,7 +16,7 @@ export async function interpretComfortReply(input: {
   timeoutMs: number
   fetchImpl: typeof fetch
 }): Promise<ComfortDecision> {
-  if (Buffer.byteLength(input.text, 'utf8') > 4096) return 'unclear'
+  if (Buffer.byteLength(input.text, 'utf8') > 4096 || isStandaloneThanks(input.text)) return 'unclear'
   const payload = await withDeadline(async signal => {
     const response = await input.fetchImpl(`${input.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST', signal,

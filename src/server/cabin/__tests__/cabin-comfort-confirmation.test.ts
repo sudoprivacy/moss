@@ -35,6 +35,13 @@ describe('semantic comfort confirmation protocol', () => {
       ] })) as typeof fetch })).toBe('unclear')
     }
   })
+
+  it('asks for explicit confirmation if the passenger only says thanks', async () => {
+    const fetchImpl = async () => { throw new Error('unexpected model call') }
+    for (const text of ['谢谢', '谢谢您！', 'Thanks.']) {
+      expect(await interpretComfortReply({ ...base, text, fetchImpl: fetchImpl as typeof fetch })).toBe('unclear')
+    }
+  })
   it('times out through response body reads and diagnoses HTTP failures without their body', async () => {
     await expect(interpretComfortReply({ ...base, timeoutMs: 15, fetchImpl: (async () => new Response(new ReadableStream())) as typeof fetch }))
       .rejects.toThrow('Comfort confirmation timeout')

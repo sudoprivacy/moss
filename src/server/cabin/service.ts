@@ -3507,7 +3507,7 @@ function isShortGreetingReply(text: string): boolean {
 }
 
 function isWeakGreetingRequest(text: string): boolean {
-  return /^(?:你好|您好|嗨|hello|hi|嗯|好|好的|知道了|有了|谢谢|thanks)[。！!，,\s]*$/iu.test(text.trim())
+  return /^(?:你好|您好|嗨|hello|hi|嗯|好|好的|知道了|有了)[。！!，,\s]*$/iu.test(text.trim())
 }
 
 function isFlightInfoRequest(text: string): boolean {

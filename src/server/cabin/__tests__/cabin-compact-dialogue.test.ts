@@ -67,9 +67,9 @@ describe('installed assistant context', () => {
     expect(await harness(completion({ content: '您想了解哪项服务？' })).run(options)).toMatchObject({ kind: 'reply', reply: '您想了解哪项服务？' })
   })
 
-  it('asks the model for text only for assistant introductions in a bound seat', async () => {
+  it('asks the model for text only for introductions and standalone thanks in a bound seat', async () => {
     const options = { ...input, reviewedShortRules: true, context: { ...context, replyLanguage: 'zh' as const } }
-    for (const text of ['你是谁', '请问您是谁？', '你好，请介绍一下你的功能。', 'Who are you?']) {
+    for (const text of ['你是谁', '介绍一下你自己', '请问您是谁？', '你好，请介绍一下你的功能。', 'Who are you?', '谢谢', '谢谢您！', 'Thank you.']) {
       const model = harness(completion({ content: '我是客舱助手。', tool_calls: [] }, 'tool_calls'))
       expect(await model.run({ ...options, text })).toMatchObject({ kind: 'reply', reply: '我是客舱助手。' })
       expect(model.calls).toHaveLength(1)
@@ -89,6 +89,7 @@ describe('installed assistant context', () => {
     const unsolicited = harness(completion({ content: '需要我为您开启座椅按摩功能吗？' }))
     expect(await unsolicited.run(intro)).toMatchObject({ kind: 'reply', reply: '请再具体说明您的需求。' })
     expect(buildCompactDialogueRequest({ ...options, text: '你是谁？帮我打开阅读灯' }).body.tools).toBeDefined()
+    expect(buildCompactDialogueRequest({ ...options, text: '谢谢，帮我打开阅读灯' }).body.tools).toBeDefined()
   })
 })
 

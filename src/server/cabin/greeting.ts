@@ -18,6 +18,10 @@ export function greetingReply(text: string, language?: Language): string | undef
   return greeting?.pattern.test(text.trim()) ? greeting.reply : undefined
 }
 
+export function isStandaloneThanks(text: string): boolean {
+  return /^(?:谢谢(?:你|您)?|多谢|感谢(?:你|您)?|thanks|thank you)[。.!！,，\s]*$/iu.test(text.trim())
+}
+
 const cacheableRoutes = new Set(['greeting', 'invalid-device-setting', 'hardware-no-action', 'hardware-control', 'hardware-confirm', 'no-pending-action'])
 
 export function isFixedSpeechReply(route?: string): boolean {

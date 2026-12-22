@@ -1,4 +1,5 @@
 import type { CabinMessage, CabinPassengerContext } from './types.js'
+import { isStandaloneThanks } from './greeting.js'
 import { deniedCommand, exactCommand, hypotheticalCommand, isSpoken, message as localizedMessage } from './commandLanguage.js'
 import { languageCode } from './language.js'
 import type { CabinAssistantRules } from './assistantContext.js'
@@ -337,7 +338,8 @@ export function buildCompactDialogueRequest(input: CompactDialogueInput) {
     dataMessages.push({ role: 'user', content })
   }
   const introduction = /^(?:你好[,、\s]*)?(?:请问)?(?:(?:你|您)(?:是谁|叫什么(?:名字)?|能(?:做什么|提供哪些服务))|请?介绍(?:一下)?(?:自己|你自己|您自己|客舱服务|你的功能|您的功能)|who are you|what can you do|introduce yourself)$/iu.test(intent.text)
-  const enabledTools = !input.flightQuery && introduction ? [] : availableTools(input)
+  const textOnlyTurn = !input.flightQuery && (introduction || isStandaloneThanks(input.text))
+  const enabledTools = textOnlyTurn ? [] : availableTools(input)
   const offersEnabled = enabledTools.some(tool => tool.function.name === 'cabin_offer') && intent.canOffer
   const explicitLight = intent.control && ((intent.topic === 'scene' && /呼吸|流水|常亮|breath|flow|steady|normal/iu.test(intent.text)) ||
     (intent.topic === 'ceiling_state' && (intent.on !== intent.off || (intent.numbers.length === 4 && intent.percent))))
