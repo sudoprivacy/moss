@@ -66,6 +66,30 @@ describe('installed assistant context', () => {
     expect(await harness(completion({ content: '需要我开启三档按摩吗？' })).run(options)).toMatchObject({ kind: 'reply', reply: '请再具体说明您的需求。' })
     expect(await harness(completion({ content: '您想了解哪项服务？' })).run(options)).toMatchObject({ kind: 'reply', reply: '您想了解哪项服务？' })
   })
+
+  it('asks the model for text only for assistant introductions in a bound seat', async () => {
+    const options = { ...input, reviewedShortRules: true, context: { ...context, replyLanguage: 'zh' as const } }
+    for (const text of ['你是谁', '请问您是谁？', '你好，请介绍一下你的功能。', 'Who are you?']) {
+      const model = harness(completion({ content: '我是客舱助手。', tool_calls: [] }, 'tool_calls'))
+      expect(await model.run({ ...options, text })).toMatchObject({ kind: 'reply', reply: '我是客舱助手。' })
+      expect(model.calls).toHaveLength(1)
+      expect(model.calls[0]!.body).not.toHaveProperty('tools')
+      expect(model.calls[0]!.body).not.toHaveProperty('tool_choice')
+      expect(model.calls[0]!.body.messages[0].content).toContain(rules.text)
+      expect(model.calls[0]!.body.messages.at(-1).content).toBe(text)
+    }
+    const intro = { ...options, text: '你是谁' }
+    const ordinary = harness(completion({ content: '我可以为您介绍客舱服务。', tool_calls: [] }, 'tool_calls'))
+    expect(await ordinary.run({ ...options, text: '咱们聊聊天吧' })).toMatchObject({ kind: 'reply' })
+    expect(ordinary.calls).toHaveLength(1)
+    for (const action of [{ text: '请打开阅读灯' }, { text: '阅读灯开着吗？' }, { text: '进入睡眠模式' }, { flightQuery: true }]) {
+      await expect(ordinary.run({ ...options, ...action })).rejects.toThrow('finish_reason=tool_calls, tool_calls=array[0], has_text=true')
+    }
+    await expect(toolHarness('cabin_control', { command: 'seat.light', params: { on: true } }).run(intro)).rejects.toThrow('tools are disabled')
+    const unsolicited = harness(completion({ content: '需要我为您开启座椅按摩功能吗？' }))
+    expect(await unsolicited.run(intro)).toMatchObject({ kind: 'reply', reply: '请再具体说明您的需求。' })
+    expect(buildCompactDialogueRequest({ ...options, text: '你是谁？帮我打开阅读灯' }).body.tools).toBeDefined()
+  })
 })
 
 const commandCases = [

@@ -336,7 +336,8 @@ export function buildCompactDialogueRequest(input: CompactDialogueInput) {
     if (Buffer.byteLength(content, 'utf8') > maxFactsBytes) fail('facts exceed maxFactsBytes; facts were not truncated')
     dataMessages.push({ role: 'user', content })
   }
-  const enabledTools = availableTools(input)
+  const introduction = /^(?:你好[,、\s]*)?(?:请问)?(?:(?:你|您)(?:是谁|叫什么(?:名字)?|能(?:做什么|提供哪些服务))|请?介绍(?:一下)?(?:自己|你自己|您自己|客舱服务|你的功能|您的功能)|who are you|what can you do|introduce yourself)$/iu.test(intent.text)
+  const enabledTools = !input.flightQuery && introduction ? [] : availableTools(input)
   const offersEnabled = enabledTools.some(tool => tool.function.name === 'cabin_offer') && intent.canOffer
   const explicitLight = intent.control && ((intent.topic === 'scene' && /呼吸|流水|常亮|breath|flow|steady|normal/iu.test(intent.text)) ||
     (intent.topic === 'ceiling_state' && (intent.on !== intent.off || (intent.numbers.length === 4 && intent.percent))))
@@ -384,10 +385,21 @@ export async function requestCompactDialogue(input: CompactDialogueInput): Promi
   const message = choice.message
   if (message.function_call != null) fail('legacy function_call is unsupported')
   const toolCalls = message.tool_calls
-  const emptyTextCalls = Array.isArray(toolCalls) && toolCalls.length === 0 && choice.finish_reason === 'stop'
-  if (toolCalls != null && !emptyTextCalls) {
-    if (input.toolsEnabled === false) fail('tools are disabled')
-    if (!Array.isArray(toolCalls) || toolCalls.length !== 1) fail('expected exactly one tool call')
+  const hasText = typeof message.content === 'string' && Boolean(message.content.trim())
+  const emptyCalls = Array.isArray(toolCalls) && toolCalls.length === 0
+  const textOnly = !request.body.tools?.length
+  let finishReason = choice.finish_reason
+  if (emptyCalls && hasText && finishReason === 'tool_calls') {
+    const intent = currentIntent(input.text)
+    if (textOnly || (!input.flightQuery && !intent.control && !intent.status && !intent.mode)) finishReason = 'stop'
+  }
+  if (toolCalls != null && !(emptyCalls && finishReason === 'stop')) {
+    if (textOnly || !Array.isArray(toolCalls) || toolCalls.length !== 1) {
+      const reason = textOnly ? 'tools are disabled' : 'expected exactly one tool call'
+      const shape = Array.isArray(toolCalls) ? `array[${toolCalls.length}]` : typeof toolCalls
+      const finish = typeof choice.finish_reason === 'string' && ['tool_calls', 'stop', 'content_filter'].includes(choice.finish_reason) ? choice.finish_reason : 'other'
+      throw new CompactToolRejectionError(`Compact dialogue: ${reason} (finish_reason=${finish}, tool_calls=${shape}, has_text=${hasText})`)
+    }
     if (choice.finish_reason !== 'tool_calls') fail('inconsistent tool finish reason')
     try {
       return { ...parseTool(toolCalls[0], currentIntent(input.text), input), ...metrics }
@@ -396,7 +408,7 @@ export async function requestCompactDialogue(input: CompactDialogueInput): Promi
       throw error
     }
   }
-  if (choice.finish_reason !== 'stop') fail('unexpected response finish reason')
+  if (finishReason !== 'stop') fail('unexpected response finish reason')
   if (typeof message.content !== 'string' || !message.content.trim()) fail('empty response content')
   const reply = message.content.trim()
   if (input.reviewedShortRules) {
@@ -406,7 +418,7 @@ export async function requestCompactDialogue(input: CompactDialogueInput): Promi
     if (isSpoken(language)) {
       const normalized = language === 'zh' ? reply.replace(/按摩功能吗？$/u, '按摩吗？') : reply
       const action = (Object.keys(comfortActions) as ComfortAction[]).find(key => comfortOffer(language, key) === normalized)
-      if (action && input.toolsEnabled !== false && currentIntent(input.text).canOffer && availableTools(input).some(tool => tool.function.name === 'cabin_offer')) {
+      if (action && currentIntent(input.text).canOffer && request.body.tools?.some(tool => tool.function.name === 'cabin_offer')) {
         return { kind: 'offer', action, ...metrics }
       }
       if (action || possibleOffer) return { kind: 'reply', reply: localizedMessage(language, 'clarify'), ...metrics }
